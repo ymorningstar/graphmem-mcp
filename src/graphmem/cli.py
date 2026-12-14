@@ -248,6 +248,8 @@ def _cmd_import(args: argparse.Namespace) -> int:
         return _err(str(exc))
     created = skipped = 0
     errors: list[dict] = []
+    id_map: dict[int, int] = {}
+    pending_links: list[tuple[int, int, int]] = []
     try:
         with _open_store(args) as store:
             for index, record in enumerate(records):
@@ -267,6 +269,22 @@ def _cmd_import(args: argparse.Namespace) -> int:
                     continue
                 created += result["created"]
                 skipped += not result["created"]
+                if isinstance(record.get("id"), int):
+                    id_map[record["id"]] = result["id"]
+                if isinstance(record.get("superseded_by"), int):
+                    pending_links.append((index, result["id"], record["superseded_by"]))
+            for index, fact_id, old_target in pending_links:
+                target = id_map.get(old_target)
+                if target is None:
+                    errors.append({
+                        "index": index,
+                        "error": f"superseded_by references unmapped fact {old_target}",
+                    })
+                    continue
+                try:
+                    store.link_supersession(fact_id, target)
+                except StoreError as exc:
+                    errors.append({"index": index, "error": str(exc)})
     except OSError as exc:
         return _err(str(exc))
     if args.json:

@@ -316,12 +316,40 @@ class MemoryStore:
                 "kind": "dangling_supersession",
                 "detail": f"fact {row['id']} points at missing successor {row['superseded_by']}",
             })
+        mismatched = self._db.execute(
+            "SELECT f.id, f.valid_to, s.id AS successor, s.valid_from FROM facts f "
+            "JOIN facts s ON s.id=f.superseded_by "
+            "WHERE f.valid_to IS NULL OR f.valid_to <> s.valid_from"
+        ).fetchall()
+        for row in mismatched:
+            issues.append({
+                "kind": "supersession_gap",
+                "detail": (
+                    f"fact {row['id']} ends at {row['valid_to']} but successor "
+                    f"{row['successor']} starts at {row['valid_from']}"
+                ),
+            })
         backwards = self._db.execute(
             "SELECT id FROM facts WHERE valid_to IS NOT NULL AND valid_to <= valid_from"
         ).fetchall()
         for row in backwards:
             issues.append({"kind": "backwards_interval", "detail": f"fact {row['id']} ends before it starts"})
         return {"ok": not issues, "facts": self.stats()["facts"], "issues": issues}
+
+    def link_supersession(self, fact_id: int, successor_id: int) -> None:
+        """Restore a supersession link when importing an export into a new file."""
+        fact = self._db.execute("SELECT * FROM facts WHERE id=?", (fact_id,)).fetchone()
+        successor = self._db.execute("SELECT * FROM facts WHERE id=?", (successor_id,)).fetchone()
+        if fact is None or successor is None:
+            raise StoreError(f"cannot link facts {fact_id} -> {successor_id}: missing row")
+        if fact["subject"] != successor["subject"] or fact["predicate"] != successor["predicate"]:
+            raise StoreError("supersession link must join the same subject and predicate")
+        if fact["valid_to"] != successor["valid_from"]:
+            raise StoreError("supersession link must match the interval boundary")
+        with self._db:
+            self._db.execute(
+                "UPDATE facts SET superseded_by=? WHERE id=?", (successor_id, fact_id)
+            )
 
     def export(self) -> dict:
         facts = self._db.execute("SELECT * FROM facts ORDER BY id").fetchall()

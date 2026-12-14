@@ -107,7 +107,7 @@ def test_verify_clean_and_corrupt_store(tmp_path, capsys):
 def test_import_roundtrip_and_bad_records(tmp_path, capsys):
     source = tmp_path / "source.sqlite3"
     assert run_cli(source, "remember", "ticket:1", "status", "open", "--from", "2026-03-02") == 0
-    assert run_cli(source, "remember", "ticket:1", "assigned_to", "team:a", "--from", "2026-03-02") == 0
+    assert run_cli(source, "remember", "ticket:1", "status", "closed", "--from", "2026-03-03") == 0
     export_path = tmp_path / "backup.json"
     assert run_cli(source, "export", str(export_path)) == 0
     capsys.readouterr()
@@ -118,6 +118,10 @@ def test_import_roundtrip_and_bad_records(tmp_path, capsys):
     assert result == {"created": 2, "skipped": 0, "errors": []}
     assert run_cli(target, "stats") == 0
     assert "facts 2" in capsys.readouterr().out
+    assert run_cli(target, "timeline", "ticket:1", "--json") == 0
+    timeline = json.loads(capsys.readouterr().out)["timeline"]
+    assert timeline[0]["superseded_by"] == timeline[1]["id"]
+    assert run_cli(target, "verify") == 0
 
     bad = tmp_path / "bad.jsonl"
     bad.write_text(

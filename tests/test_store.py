@@ -143,6 +143,17 @@ def test_verify_integrity_finds_overlaps(tmp_path):
     assert {issue["kind"] for issue in report["issues"]} == {"overlap"}
 
 
+def test_link_supersession_requires_a_matching_boundary():
+    with store() as memory:
+        first = memory.remember("ticket:1", "status", "open", valid_from="2026-03-02")
+        second = memory.remember("ticket:1", "status", "closed", valid_from="2026-03-03")
+        memory.link_supersession(first["id"], second["id"])
+        with pytest.raises(StoreError, match="boundary"):
+            memory.link_supersession(second["id"], first["id"])
+        with pytest.raises(StoreError, match="missing row"):
+            memory.link_supersession(999, second["id"])
+
+
 def test_file_database_persists(tmp_path):
     path = tmp_path / "memory.sqlite3"
     with MemoryStore(path, clock=lambda: CLOCK) as memory:

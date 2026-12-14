@@ -1,0 +1,7 @@
+{"subject": "team:billing", "predicate": "owns_queue", "object": "refunds", "valid_from": "2024-06-01T00:00:00Z", "source": "seed"}
+{"subject": "customer:acme", "predicate": "plan", "object": "enterprise", "valid_from": "2025-11-01T00:00:00Z", "source": "crm-sync"}
+{"subject": "policy:refund-window", "predicate": "days", "object": "5", "valid_from": "2025-01-01T00:00:00Z", "source": "policy-doc"}
+{"subject": "ticket:TCK-1042", "predicate": "status", "object": "open", "valid_from": "2026-03-02T09:00:00Z", "source": "triage-bot"}
+{"subject": "ticket:TCK-1042", "predicate": "assigned_to", "object": "team:billing", "valid_from": "2026-03-02T09:30:00Z", "source": "triage-bot"}
+{"subject": "ticket:TCK-1042", "predicate": "assigned_to", "object": "team:payments", "valid_from": "2026-03-03T11:30:00Z", "source": "agent:zeina"}
+{"subject": "ticket:TCK-1042", "predicate": "status", "object": "pending_customer", "valid_from": "2026-03-04T16:10:00Z", "source": "agent:omar"}
