@@ -78,6 +78,8 @@ def _clean(value, name: str, maximum: int) -> str:
         raise StoreError(f"{name} must not be empty")
     if len(cleaned) > maximum:
         raise StoreError(f"{name} exceeds the {maximum}-character limit")
+    if any(ord(ch) < 32 for ch in cleaned):
+        raise StoreError(f"{name} must not contain control characters")
     return cleaned
 
 
@@ -285,6 +287,41 @@ class MemoryStore:
             params,
         )
         return [_row_to_fact(row).to_dict() for row in rows]
+
+    def verify_integrity(self) -> dict:
+        """Check invariants SQLite cannot express as simple constraints."""
+        issues: list[dict] = []
+        overlapping = self._db.execute(
+            "SELECT a.id AS left_id, b.id AS right_id, a.subject, a.predicate, "
+            "a.object AS left_object, b.object AS right_object "
+            "FROM facts a JOIN facts b ON a.subject=b.subject AND a.predicate=b.predicate "
+            "AND a.id < b.id AND b.object <> a.object "
+            "AND (a.valid_to IS NULL OR b.valid_from < a.valid_to) "
+            "AND (b.valid_to IS NULL OR a.valid_from < b.valid_to)"
+        ).fetchall()
+        for row in overlapping:
+            issues.append({
+                "kind": "overlap",
+                "detail": (
+                    f"{row['subject']} {row['predicate']!r}: facts {row['left_id']} "
+                    f"({row['left_object']}) and {row['right_id']} ({row['right_object']}) overlap"
+                ),
+            })
+        dangling = self._db.execute(
+            "SELECT f.id, f.superseded_by FROM facts f LEFT JOIN facts s ON s.id=f.superseded_by "
+            "WHERE f.superseded_by IS NOT NULL AND s.id IS NULL"
+        ).fetchall()
+        for row in dangling:
+            issues.append({
+                "kind": "dangling_supersession",
+                "detail": f"fact {row['id']} points at missing successor {row['superseded_by']}",
+            })
+        backwards = self._db.execute(
+            "SELECT id FROM facts WHERE valid_to IS NOT NULL AND valid_to <= valid_from"
+        ).fetchall()
+        for row in backwards:
+            issues.append({"kind": "backwards_interval", "detail": f"fact {row['id']} ends before it starts"})
+        return {"ok": not issues, "facts": self.stats()["facts"], "issues": issues}
 
     def export(self) -> dict:
         facts = self._db.execute("SELECT * FROM facts ORDER BY id").fetchall()

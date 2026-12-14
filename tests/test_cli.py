@@ -70,14 +70,64 @@ def test_export_writes_a_backup(tmp_path, capsys):
     assert payload["format"] == "graphmem-export/1"
 
 
-def test_input_errors_exit_two(tmp_path, capsys):
+def test_input_errors_exit_two_on_stderr(tmp_path, capsys):
     db = tmp_path / "graph.sqlite3"
     assert run_cli(db, "remember", "a", "Bad Predicate", "b") == 2
-    assert "predicate" in capsys.readouterr().out
+    assert "predicate" in capsys.readouterr().err
 
     assert run_cli(db, "query", "--as-of", "not-a-date") == 2
-    assert "ISO-8601" in capsys.readouterr().out
+    assert "ISO-8601" in capsys.readouterr().err
 
     with pytest.raises(SystemExit) as exc:
         entrypoint(["--db", ":memory:", "remember", "a", "p", "b"])
     assert "persistent" in str(exc.value)
+
+
+def test_verify_clean_and_corrupt_store(tmp_path, capsys):
+    db = tmp_path / "graph.sqlite3"
+    assert run_cli(db, "remember", "ticket:1", "status", "open", "--from", "2026-03-02") == 0
+    capsys.readouterr()
+    assert run_cli(db, "verify") == 0
+    assert "verified: True" in capsys.readouterr().out
+
+    import sqlite3
+
+    with sqlite3.connect(db) as connection:
+        connection.execute(
+            "INSERT INTO facts(subject, predicate, object, valid_from, recorded_at, source) "
+            "VALUES('ticket:1', 'status', 'pending', '2026-03-02T12:00:00+00:00', "
+            "'2026-03-02T12:00:00+00:00', 'corrupt')"
+        )
+    assert run_cli(db, "verify", "--json") == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["ok"] is False
+    assert report["issues"][0]["kind"] == "overlap"
+
+
+def test_import_roundtrip_and_bad_records(tmp_path, capsys):
+    source = tmp_path / "source.sqlite3"
+    assert run_cli(source, "remember", "ticket:1", "status", "open", "--from", "2026-03-02") == 0
+    assert run_cli(source, "remember", "ticket:1", "assigned_to", "team:a", "--from", "2026-03-02") == 0
+    export_path = tmp_path / "backup.json"
+    assert run_cli(source, "export", str(export_path)) == 0
+    capsys.readouterr()
+
+    target = tmp_path / "target.sqlite3"
+    assert run_cli(target, "import", str(export_path), "--json") == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result == {"created": 2, "skipped": 0, "errors": []}
+    assert run_cli(target, "stats") == 0
+    assert "facts 2" in capsys.readouterr().out
+
+    bad = tmp_path / "bad.jsonl"
+    bad.write_text(
+        json.dumps({"subject": "a", "predicate": "p", "object": "b", "valid_from": "2026-01-01"})
+        + "\n"
+        + json.dumps({"subject": "a", "predicate": "Bad Predicate", "object": "b"})
+        + "\n",
+        encoding="utf-8",
+    )
+    other = tmp_path / "other.sqlite3"
+    assert run_cli(other, "import", str(bad)) == 1
+    out = capsys.readouterr().out
+    assert "1 created" in out and "1 errors" in out

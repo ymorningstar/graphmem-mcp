@@ -77,6 +77,8 @@ def test_validation_errors():
             memory.remember("a", "Not Valid", "b")
         with pytest.raises(StoreError, match="must not be empty"):
             memory.remember(" ", "p", "b")
+        with pytest.raises(StoreError, match="control characters"):
+            memory.remember("bad\nsubject", "p", "b")
         with pytest.raises(StoreError, match="limit"):
             memory.query(limit=0)
         with pytest.raises(StoreError, match="at least one token"):
@@ -120,6 +122,25 @@ def test_cap_is_enforced(tmp_path, monkeypatch):
         with pytest.raises(StoreError, match="full"):
             memory.remember("c", "p", "d", valid_from="2026-01-01")
     assert MAX_FACTS == 100_000
+
+
+def test_verify_integrity_finds_overlaps(tmp_path):
+    path = tmp_path / "corrupt.sqlite3"
+    with MemoryStore(path, clock=lambda: CLOCK) as memory:
+        memory.remember("ticket:1", "status", "open", valid_from="2026-03-02T09:00:00Z")
+        assert memory.verify_integrity()["ok"] is True
+    import sqlite3
+
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "INSERT INTO facts(subject, predicate, object, valid_from, recorded_at, source) "
+            "VALUES('ticket:1', 'status', 'pending', '2026-03-02T12:00:00+00:00', "
+            "'2026-03-02T12:00:00+00:00', 'manual-sql')"
+        )
+    with MemoryStore(path, clock=lambda: CLOCK) as memory:
+        report = memory.verify_integrity()
+    assert report["ok"] is False
+    assert {issue["kind"] for issue in report["issues"]} == {"overlap"}
 
 
 def test_file_database_persists(tmp_path):

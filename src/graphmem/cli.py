@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from graphmem import __version__
@@ -12,6 +13,11 @@ from graphmem.store import MemoryStore, StoreError
 from graphmem.temporal import TemporalError
 
 DEFAULT_DB = "graphmem.sqlite3"
+
+
+def _err(message: str) -> int:
+    print(f"error: {message}", file=sys.stderr)
+    return 2
 
 
 def _fact_line(fact: dict, *, status: str | None = None) -> str:
@@ -49,8 +55,7 @@ def _cmd_remember(args: argparse.Namespace) -> int:
                 source=args.source,
             )
     except (StoreError, TemporalError, OSError) as exc:
-        print(f"error: {exc}")
-        return 2
+        return _err(str(exc))
     if args.json:
         print(json.dumps(result, indent=2))
     else:
@@ -70,8 +75,7 @@ def _cmd_query(args: argparse.Namespace) -> int:
                 limit=args.limit,
             )
     except (StoreError, TemporalError, OSError) as exc:
-        print(f"error: {exc}")
-        return 2
+        return _err(str(exc))
     if args.json:
         print(json.dumps({"as_of": args.as_of, "facts": facts}, indent=2))
     else:
@@ -84,8 +88,7 @@ def _cmd_timeline(args: argparse.Namespace) -> int:
         with _open_store(args) as store:
             rows = store.timeline(args.subject, args.predicate)
     except (StoreError, TemporalError, OSError) as exc:
-        print(f"error: {exc}")
-        return 2
+        return _err(str(exc))
     if args.json:
         print(json.dumps({"subject": args.subject, "timeline": rows}, indent=2))
     else:
@@ -101,8 +104,7 @@ def _cmd_search(args: argparse.Namespace) -> int:
         with _open_store(args) as store:
             facts = store.search(args.text, limit=args.limit)
     except (StoreError, OSError) as exc:
-        print(f"error: {exc}")
-        return 2
+        return _err(str(exc))
     if args.json:
         print(json.dumps({"query": args.text, "facts": facts}, indent=2))
     else:
@@ -115,8 +117,7 @@ def _cmd_stats(args: argparse.Namespace) -> int:
         with _open_store(args) as store:
             stats = store.stats()
     except OSError as exc:
-        print(f"error: {exc}")
-        return 2
+        return _err(str(exc))
     if args.json:
         print(json.dumps(stats, indent=2))
     else:
@@ -136,8 +137,7 @@ def _cmd_export(args: argparse.Namespace) -> int:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     except OSError as exc:
-        print(f"error: {exc}")
-        return 2
+        return _err(str(exc))
     print(
         f"exported {len(payload['facts'])} facts and {len(payload['entities'])} entities to {target}"
     )
@@ -189,13 +189,103 @@ def _cmd_demo(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_verify(args: argparse.Namespace) -> int:
+    try:
+        with _open_store(args) as store:
+            report = store.verify_integrity()
+    except OSError as exc:
+        return _err(str(exc))
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        print(f"verified: {report['ok']} | {report['facts']} facts | {len(report['issues'])} issues")
+        for issue in report["issues"][:20]:
+            print(f"  [{issue['kind']}] {issue['detail']}")
+        if len(report["issues"]) > 20:
+            print(f"  ... ({len(report['issues']) - 20} more issues omitted)")
+    return 0 if report["ok"] else 1
+
+
+MAX_IMPORT_RECORDS = 100_000
+
+
+def _load_import_records(path: str) -> list[dict]:
+    text = Path(path).read_text(encoding="utf-8")
+    if not text.strip():
+        raise StoreError("import file is empty")
+    stripped = text.strip()
+    try:
+        data = json.loads(stripped)
+    except json.JSONDecodeError:
+        data = None
+    if data is not None:
+        if not isinstance(data, dict):
+            raise StoreError("import JSON must be an object")
+        if isinstance(data.get("facts"), list):
+            records = data["facts"]
+        else:
+            records = [data]
+    else:
+        records = []
+        for line_number, raw in enumerate(text.splitlines(), start=1):
+            if not raw.strip():
+                raise StoreError(f"blank import line {line_number}")
+            try:
+                records.append(json.loads(raw))
+            except json.JSONDecodeError as exc:
+                raise StoreError(f"invalid import JSON on line {line_number}: {exc}") from exc
+    if len(records) > MAX_IMPORT_RECORDS:
+        raise StoreError(f"import exceeds the {MAX_IMPORT_RECORDS}-record limit")
+    return records
+
+
+def _cmd_import(args: argparse.Namespace) -> int:
+    if args.db == ":memory:":
+        raise SystemExit("error: import needs a persistent --db file")
+    try:
+        records = _load_import_records(args.input)
+    except (OSError, StoreError) as exc:
+        return _err(str(exc))
+    created = skipped = 0
+    errors: list[dict] = []
+    try:
+        with _open_store(args) as store:
+            for index, record in enumerate(records):
+                try:
+                    if not isinstance(record, dict):
+                        raise StoreError("record must be an object")
+                    result = store.remember(
+                        record["subject"],
+                        record["predicate"],
+                        record["object"],
+                        valid_from=record.get("valid_from"),
+                        valid_to=record.get("valid_to"),
+                        source=record.get("source", "import"),
+                    )
+                except (StoreError, TemporalError, KeyError, TypeError) as exc:
+                    errors.append({"index": index, "error": str(exc)})
+                    continue
+                created += result["created"]
+                skipped += not result["created"]
+    except OSError as exc:
+        return _err(str(exc))
+    if args.json:
+        print(json.dumps({"created": created, "skipped": skipped, "errors": errors}, indent=2))
+    else:
+        print(f"imported: {created} created | {skipped} already known | {len(errors)} errors")
+        for error in errors[:10]:
+            print(f"  [record {error['index']}] {error['error']}")
+        if len(errors) > 10:
+            print(f"  ... ({len(errors) - 10} more errors omitted)")
+    return 0 if not errors else 1
+
+
 def _cmd_mcp(args: argparse.Namespace) -> int:
     try:
         with _open_store(args) as store:
             serve_stdio(store)
     except OSError as exc:
-        print(f"error: {exc}")
-        return 2
+        return _err(str(exc))
     return 0
 
 
@@ -246,6 +336,15 @@ def build_parser() -> argparse.ArgumentParser:
     export = sub.add_parser("export", help="write a JSON backup of facts and entities")
     export.add_argument("output")
     export.set_defaults(func=_cmd_export)
+
+    verify = sub.add_parser("verify", help="check temporal and supersession invariants")
+    verify.add_argument("--json", action="store_true")
+    verify.set_defaults(func=_cmd_verify)
+
+    importer = sub.add_parser("import", help="load an export or JSONL of facts")
+    importer.add_argument("input")
+    importer.add_argument("--json", action="store_true")
+    importer.set_defaults(func=_cmd_import)
 
     demo = sub.add_parser("demo", help="show a ticket reassignment timeline")
     demo.add_argument("--json", action="store_true")
