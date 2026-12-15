@@ -9,6 +9,10 @@
 ![Local-First](https://img.shields.io/badge/Storage-local%20SQLite-success)
 ![Bi-temporal](https://img.shields.io/badge/History-bi--temporal-success)
 
+![Live Demo](docs/demo.gif)
+
+*Recorded from a real run: The same ticket assignment queried as of two real instants.*
+
 Agent memory is usually a dictionary with a save button. The newest value wins, and the previous value is gone. That is a problem the first time someone asks *"why did the agent tell me this ticket belonged to billing yesterday?"* — the answer exists nowhere, because the write that reassigned it erased the evidence.
 
 graphmem-mcp is a local MCP server built on the opposite premise: **facts are never overwritten.** A new value for an existing predicate closes the old fact's validity interval and links the successor. You can query the graph as it was at any instant, replay a supersession chain, and verify the whole store's temporal invariants offline.
