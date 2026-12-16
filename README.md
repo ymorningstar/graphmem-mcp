@@ -13,6 +13,8 @@
 
 *Recorded from a real run: The same ticket assignment queried as of two real instants.*
 
+**Windows download:** the one-file `graphmem.exe` on [Releases](https://github.com/ymorningstar/graphmem-mcp/releases/latest) needs no Python install and runs the `remember`, `query`, `timeline`, and `verify` CLI plus the MCP stdio server.
+
 Agent memory is usually a dictionary with a save button. The newest value wins, and the previous value is gone. That is a problem the first time someone asks *"why did the agent tell me this ticket belonged to billing yesterday?"* — the answer exists nowhere, because the write that reassigned it erased the evidence.
 
 graphmem-mcp is a local MCP server built on the opposite premise: **facts are never overwritten.** A new value for an existing predicate closes the old fact's validity interval and links the successor. You can query the graph as it was at any instant, replay a supersession chain, and verify the whole store's temporal invariants offline.
@@ -111,7 +113,7 @@ id1: {
   },
   "serverInfo": {
     "name": "graphmem",
-    "version": "0.1.0"
+    "version": "0.2.0"
   },
   "instructions": "Bi-temporal memory. Use memory_query with as_of to inspect history; facts are never overwritten, they are superseded."
 }
