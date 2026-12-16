@@ -4,13 +4,13 @@ build-backend = "hatchling.build"
 
 [project]
 name = "graphmem-mcp"
-version = "0.2.0"
+version = "0.2.1"
 description = "Bi-temporal knowledge-graph memory server for MCP agents."
 readme = "README.md"
 license = { text = "MIT" }
 authors = [{ name = "Youssif Abdelfattah", email = "ymorningstar@users.noreply.github.com" }]
 requires-python = ">=3.10"
-dependencies = []
+dependencies = ["cryptography>=43"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "mypy>=2.0"]

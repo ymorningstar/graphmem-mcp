@@ -3,7 +3,7 @@
 Run from the repository root (Windows):
 
     python -m pip install -e ".[dev]" pyinstaller
-    python scripts/build_exe.py --version 0.2.0
+    python scripts/build_exe.py --version 0.2.1
 
 Outputs ``dist/graphmem.exe``, a release zip, and ``dist/SHA256SUMS.txt``.
 """
@@ -73,7 +73,7 @@ def _sha256(path: Path) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--version", default="0.2.0", help="version stamped into the exe")
+    parser.add_argument("--version", default="0.2.1", help="version stamped into the exe")
     parser.add_argument("--keep-build", action="store_true", help="keep the PyInstaller work directory")
     args = parser.parse_args()
 

@@ -113,7 +113,7 @@ id1: {
   },
   "serverInfo": {
     "name": "graphmem",
-    "version": "0.2.0"
+    "version": "0.2.1"
   },
   "instructions": "Bi-temporal memory. Use memory_query with as_of to inspect history; facts are never overwritten, they are superseded."
 }
@@ -222,6 +222,30 @@ Intel Core 5 210H / Windows 11 / Python 3.14.10, in-memory SQLite — full metho
 **MCP client shows no tools.** Confirm the client launches `graphmem` with the subcommand `mcp` and an absolute `--db` path; the server speaks JSON-RPC on stdin/stdout and writes nothing else to stdout.
 
 **`verify` reports an overlap.** Something bypassed `remember` (manual SQL, an old import). The JSON report names both fact ids; the repair is to close the older fact at the newer fact's `valid_from`.
+
+## Model-assisted memory, with your own credentials
+
+The store is deterministic and local; the model is optional.
+`graphmem byok` is a self-contained gateway over 74 providers — cloud free tiers
+(OpenRouter, Groq, Cerebras, Gemini, Pollinations), flagship APIs (OpenAI,
+Anthropic, Azure, xAI, DeepSeek, Mistral), global inference hosts, local Ollama /
+LM Studio / LLaMA.cpp, and custom OpenAI or Anthropic base URLs. It keeps keys
+in an AES-256-GCM vault at `~/.graphmem/vault.json`, discovers live model lists
+with curated/manual fallback, routes ordered `provider:model` chains with
+429/5xx backoff, a half-open circuit breaker, and multi-key rotation, and writes
+a `~/.graphmem/usage.jsonl` ledger without secrets.
+
+```bash
+graphmem byok providers --free
+graphmem byok keys add ollama-cloud
+graphmem byok models ollama-cloud
+graphmem byok ask "Extract facts from: ticket TCK-7 moved to payments" \
+  --chain "ollama-cloud:gpt-oss:120b,anthropic:claude-haiku-4-5"
+```
+
+A configured key performs real inference; no key yields an explicit
+`mode: offline` placeholder rather than fabricated text. Master key sources:
+`GRAPHMEM_VAULT_KEY`, `GRAPHMEM_VAULT_PASSPHRASE` (scrypt), or a user-only file.
 
 ## License
 

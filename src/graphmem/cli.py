@@ -370,6 +370,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     mcp = sub.add_parser("mcp", help="serve MCP over stdio")
     mcp.set_defaults(func=_cmd_mcp)
+    from .byok.cli import add_commands as _add_byok
+
+    _add_byok(sub)
     return parser
 
 
